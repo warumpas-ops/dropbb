@@ -235,7 +235,11 @@ public class DropServer {
             return;
         }
         File f = new File(filePath);
-        if (!isAllowedPath(f) || !f.exists() || !f.isFile()) {
+        if (!isAllowedPath(f)) {
+            sendResponse(out, "403 Forbidden", "text/plain", ("Access denied: " + filePath).getBytes("UTF-8"));
+            return;
+        }
+        if (!f.exists() || !f.isFile()) {
             sendResponse(out, "404 Not Found", "text/plain", ("File not found: " + filePath).getBytes("UTF-8"));
             return;
         }
@@ -607,18 +611,19 @@ public class DropServer {
                 "function setTab(t){curTab=t;if(t!=='all'){browseDir='';dirStack=[];}['music','pictures','all','received'].forEach(function(x){document.getElementById('t-'+x).className='tab'+(x===t?' active':'');});loadFiles();}" +
                 "function openDir(p){dirStack.push(browseDir);browseDir=p;loadFiles();}" +
                 "function goUp(){browseDir=dirStack.length?dirStack.pop():'';loadFiles();}" +
+                "function enc(s){return encodeURIComponent(s).replace(/'/g,'%27');}" +
+                "function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;').replace(/'/g,'&#39;');}" +
                 "function loadFiles(){var pb=document.getElementById('pathBar');if(curTab==='all'&&browseDir){pb.style.display='flex';document.getElementById('curPathLabel').textContent=browseDir;}else{pb.style.display='none';}" +
-                "var url='/api/files?tab='+curTab+(curTab==='all'&&browseDir?'&dir='+encodeURIComponent(browseDir):'');" +
+                "var url='/api/files?tab='+curTab+(curTab==='all'&&browseDir?'&dir='+enc(browseDir):'');" +
                 "fetch(url).then(function(r){return r.json();}).then(function(arr){" +
                 "var el=document.getElementById('list');if(!arr.length){el.innerHTML=\"<div class='empty'>no files here</div>\";return;}" +
-                "el.innerHTML=arr.map(function(f){if(f.isDir){return \"<div class='row' style='cursor:pointer;' onclick='openDir(\"+JSON.stringify(f.path)+\")'><div><div class='fname'>[dir] \"+esc(f.name)+\"</div><div class='fmeta'>\"+esc(f.size)+\"</div></div><span class='getbtn'>[open]</span></div>\";}" +
+                "el.innerHTML=arr.map(function(f){if(f.isDir){return \"<div class='row' style='cursor:pointer;' data-dir='\"+esc(f.path)+\"' onclick='openDir(this.getAttribute(\\\"data-dir\\\"))'><div><div class='fname'>[dir] \"+esc(f.name)+\"</div><div class='fmeta'>\"+esc(f.size)+\"</div></div><span class='getbtn'>[open]</span></div>\";}" +
                 "return \"<div class='row'><div><div class='fname'>\"+esc(f.name)+\"</div><div class='fmeta'>\"+esc(f.size)+\"</div></div>\"+" +
-                "\"<a class='getbtn' href='/download?path=\"+encodeURIComponent(f.path)+\"'>[get]</a></div>\";}).join('');});}" +
-                "function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}" +
+                "\"<a class='getbtn' href='/download?path=\"+enc(f.path)+\"'>[get]</a></div>\";}).join('');});}" +
                 "function uploadFiles(files){if(!files||!files.length)return;var wrap=document.getElementById('progWrap'),bar=document.getElementById('progBar'),msg=document.getElementById('statusMsg');wrap.style.display='block';" +
                 "var idx=0;function next(){if(idx>=files.length){bar.style.width='100%';msg.textContent='done! sent '+files.length+' file(s) to BlackBerry';setTab('received');return;}" +
                 "var f=files[idx];msg.textContent='sending ('+(idx+1)+'/'+files.length+'): '+f.name;var xhr=new XMLHttpRequest();" +
-                "xhr.open('POST','/upload?name='+encodeURIComponent(f.name),true);" +
+                "xhr.open('POST','/upload?name='+enc(f.name),true);" +
                 "xhr.upload.onprogress=function(e){if(e.lengthComputable){bar.style.width=Math.round((e.loaded/e.total)*100)+'%';}};" +
                 "xhr.onload=function(){idx++;next();};xhr.onerror=function(){msg.textContent='error sending '+f.name;};xhr.send(f);}next();}" +
                 "loadFiles();</script></body></html>";

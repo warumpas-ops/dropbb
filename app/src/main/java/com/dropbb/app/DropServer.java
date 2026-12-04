@@ -31,7 +31,8 @@ import java.util.concurrent.Executors;
 
 public class DropServer {
 
-    public static final int PORT = 8080;
+    public static final int DEFAULT_PORT = 8080;
+    private static final int[] FALLBACK_PORTS = {8080, 8888, 8765, 9090, 0};
 
     public interface OnFileReceivedListener {
         void onFileReceived(String fileName, String savedPath);
@@ -42,10 +43,15 @@ public class DropServer {
     private ServerSocket serverSocket;
     private ExecutorService pool;
     private volatile boolean running = false;
+    private int activePort = DEFAULT_PORT;
 
     public DropServer(Context context, OnFileReceivedListener listener) {
         this.context = context.getApplicationContext();
         this.listener = listener;
+    }
+
+    public int getPort() {
+        return activePort;
     }
 
     public boolean isRunning() {
@@ -54,9 +60,24 @@ public class DropServer {
 
     public synchronized void start() throws IOException {
         if (running) return;
-        serverSocket = new ServerSocket();
-        serverSocket.setReuseAddress(true);
-        serverSocket.bind(new InetSocketAddress(PORT));
+        IOException lastErr = null;
+        ServerSocket bound = null;
+        for (int p : FALLBACK_PORTS) {
+            try {
+                ServerSocket ss = new ServerSocket();
+                ss.setReuseAddress(true);
+                ss.bind(new InetSocketAddress(p));
+                bound = ss;
+                activePort = ss.getLocalPort();
+                break;
+            } catch (IOException e) {
+                lastErr = e;
+            }
+        }
+        if (bound == null) {
+            throw (lastErr != null ? lastErr : new IOException("Unable to bind port"));
+        }
+        serverSocket = bound;
         pool = Executors.newCachedThreadPool();
         running = true;
 

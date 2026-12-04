@@ -96,11 +96,12 @@ public class MainActivity extends Activity implements DropServer.OnFileReceivedL
     private void startServer() {
         try {
             server.start();
-            btnServerToggle.setText("● LIVE :" + DropServer.PORT);
+            btnServerToggle.setText("● LIVE :" + server.getPort());
             btnServerToggle.setTextColor(0xFFF2F2F2);
         } catch (Exception e) {
             btnServerToggle.setText("○ ERROR");
             btnServerToggle.setTextColor(0xFFEF4444);
+            Toast.makeText(this, "server error: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 
@@ -138,7 +139,7 @@ public class MainActivity extends Activity implements DropServer.OnFileReceivedL
             for (int i = 0; i < eps.size(); i++) {
                 NetworkHelper.NetEndpoint ep = eps.get(i);
                 if (i > 0) sb.append("\n");
-                sb.append("http://").append(ep.ip).append(":").append(DropServer.PORT)
+                sb.append("http://").append(ep.ip).append(":").append(server.getPort())
                   .append("  (").append(ep.iface).append(")");
             }
             tvServerUrl.setText(sb.toString());

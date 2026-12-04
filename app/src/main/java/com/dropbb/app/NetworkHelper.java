@@ -34,7 +34,7 @@ public class NetworkHelper {
                         String ip = addr.getHostAddress();
                         if (ip != null && !ip.startsWith("127.")) {
                             String lower = name.toLowerCase();
-                            if (lower.contains("bnep") || lower.contains("bt") || lower.contains("pan")) {
+                            if (lower.contains("nap") || lower.contains("bnep") || lower.contains("bt") || lower.contains("pan")) {
                                 results.add(0, new NetEndpoint(name, ip));
                             } else {
                                 results.add(new NetEndpoint(name, ip));

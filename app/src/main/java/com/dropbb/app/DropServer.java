@@ -233,11 +233,17 @@ public class DropServer {
             sendResponse(out, "400 Bad Request", "text/plain", "Missing path".getBytes("UTF-8"));
             return;
         }
-        File sd = Environment.getExternalStorageDirectory();
+        List<File> roots = getStorageRoots();
         File f = new File(filePath);
-        String sdCanon = sd.getCanonicalPath();
         String fCanon = f.getCanonicalPath();
-        if (!fCanon.startsWith(sdCanon) || !f.exists() || !f.isFile()) {
+        boolean allowed = false;
+        for (File root : roots) {
+            if (fCanon.startsWith(root.getCanonicalPath())) {
+                allowed = true;
+                break;
+            }
+        }
+        if (!allowed || !f.exists() || !f.isFile()) {
             sendResponse(out, "404 Not Found", "text/plain", "File not found".getBytes("UTF-8"));
             return;
         }
@@ -259,33 +265,98 @@ public class DropServer {
         fis.close();
     }
 
-    public static List<File> getFilesForTab(String tab) {
-        File sd = Environment.getExternalStorageDirectory();
-        List<File> dirs = new ArrayList<File>();
-        if ("music".equals(tab)) {
-            dirs.add(new File(sd, "Music"));
-            dirs.add(new File(sd, "Music/DropBB"));
-        } else if ("pictures".equals(tab)) {
-            dirs.add(new File(sd, "Pictures"));
-            dirs.add(new File(sd, "Pictures/DropBB"));
-            dirs.add(new File(sd, "DCIM/Camera"));
-        } else {
-            dirs.add(new File(sd, "DropBB"));
-            dirs.add(new File(sd, "Pictures/DropBB"));
-            dirs.add(new File(sd, "Music/DropBB"));
-        }
+    public static List<File> getStorageRoots() {
+        List<File> roots = new ArrayList<File>();
+        List<String> seenCanon = new ArrayList<String>();
+        List<String> candidates = new ArrayList<String>();
 
+        File ext = Environment.getExternalStorageDirectory();
+        if (ext != null) candidates.add(ext.getAbsolutePath());
+
+        String sec = System.getenv("SECONDARY_STORAGE");
+        if (sec != null && !sec.isEmpty()) {
+            for (String p : sec.split(":")) candidates.add(p);
+        }
+        candidates.add("/storage/sdcard1");
+        candidates.add("/removable_sdcard");
+        candidates.add("/mnt/sdcard1");
+        candidates.add("/mnt/extsd");
+        candidates.add("/storage/extSdCard");
+        candidates.add("/accounts/1000/removable/sdcard");
+
+        for (String path : candidates) {
+            if (path == null || path.trim().isEmpty()) continue;
+            try {
+                File f = new File(path.trim());
+                if (f.exists() && f.isDirectory() && f.canRead()) {
+                    String canon = f.getCanonicalPath();
+                    if (!seenCanon.contains(canon)) {
+                        seenCanon.add(canon);
+                        roots.add(f);
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+        return roots;
+    }
+
+    private static void scanRecursive(File dir, String tab, int depth, List<File> out, int limit) {
+        if (depth > 4 || out.size() >= limit) return;
+        File[] list = dir.listFiles();
+        if (list == null) return;
+        for (File f : list) {
+            if (out.size() >= limit) break;
+            String name = f.getName();
+            if (name.startsWith(".")) continue;
+            if (f.isDirectory()) {
+                String lower = name.toLowerCase(Locale.US);
+                if ("android".equals(lower) || "lost.dir".equals(lower) || "cache".equals(lower)) continue;
+                scanRecursive(f, tab, depth + 1, out, limit);
+            } else if (f.isFile()) {
+                if (matchesTab(name, tab)) {
+                    out.add(f);
+                }
+            }
+        }
+    }
+
+    private static boolean matchesTab(String name, String tab) {
+        if ("all".equals(tab)) return true;
+        String l = name.toLowerCase(Locale.US);
+        if ("music".equals(tab)) {
+            return l.endsWith(".mp3") || l.endsWith(".m4a") || l.endsWith(".aac") ||
+                    l.endsWith(".flac") || l.endsWith(".wav") || l.endsWith(".ogg") || l.endsWith(".opus");
+        }
+        if ("pictures".equals(tab)) {
+            return l.endsWith(".jpg") || l.endsWith(".jpeg") || l.endsWith(".png") ||
+                    l.endsWith(".gif") || l.endsWith(".webp") || l.endsWith(".heic") ||
+                    l.endsWith(".mp4") || l.endsWith(".mov");
+        }
+        return true;
+    }
+
+    public static List<File> getFilesForTab(String tab) {
         List<File> files = new ArrayList<File>();
-        for (File d : dirs) {
-            if (d.exists() && d.isDirectory()) {
-                File[] list = d.listFiles();
-                if (list != null) {
-                    for (File f : list) {
-                        if (f.isFile() && !f.getName().startsWith(".")) {
-                            files.add(f);
+        if ("received".equals(tab)) {
+            File sd = Environment.getExternalStorageDirectory();
+            List<File> dirs = Arrays.asList(
+                    new File(sd, "DropBB"),
+                    new File(sd, "Pictures/DropBB"),
+                    new File(sd, "Music/DropBB")
+            );
+            for (File d : dirs) {
+                if (d.exists() && d.isDirectory()) {
+                    File[] list = d.listFiles();
+                    if (list != null) {
+                        for (File f : list) {
+                            if (f.isFile() && !f.getName().startsWith(".")) files.add(f);
                         }
                     }
                 }
+            }
+        } else {
+            for (File root : getStorageRoots()) {
+                scanRecursive(root, tab, 0, files, 350);
             }
         }
         java.util.Collections.sort(files, new Comparator<File>() {
@@ -457,12 +528,13 @@ public class DropServer {
                 "<div id='progWrap'><div id='progBarBg'><div id='progBar'></div></div><div id='statusMsg'></div></div>" +
                 "<div class='tabs'>" +
                 "<div class='tab active' id='t-music' onclick=\"setTab('music')\">[music]</div>" +
-                "<div class='tab' id='t-pictures' onclick=\"setTab('pictures')\">[pictures]</div>" +
-                "<div class='tab' id='t-received' onclick=\"setTab('received')\">[received]</div>" +
+                "<div class='tab' id='t-pictures' onclick=\"setTab('pictures')\">[pics]</div>" +
+                "<div class='tab' id='t-all' onclick=\"setTab('all')\">[all]</div>" +
+                "<div class='tab' id='t-received' onclick=\"setTab('received')\">[drop]</div>" +
                 "</div><div id='list'></div>" +
                 "<script>" +
                 "var curTab='music';" +
-                "function setTab(t){curTab=t;['music','pictures','received'].forEach(function(x){document.getElementById('t-'+x).className='tab'+(x===t?' active':'');});loadFiles();}" +
+                "function setTab(t){curTab=t;['music','pictures','all','received'].forEach(function(x){document.getElementById('t-'+x).className='tab'+(x===t?' active':'');});loadFiles();}" +
                 "function loadFiles(){fetch('/api/files?tab='+curTab).then(function(r){return r.json();}).then(function(arr){" +
                 "var el=document.getElementById('list');if(!arr.length){el.innerHTML=\"<div class='empty'>no files here yet</div>\";return;}" +
                 "el.innerHTML=arr.map(function(f){return \"<div class='row'><div><div class='fname'>\"+esc(f.name)+\"</div><div class='fmeta'>\"+esc(f.size)+\"</div></div>\"+" +

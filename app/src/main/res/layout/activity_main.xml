@@ -91,9 +91,9 @@
             android:layout_height="match_parent"
             android:layout_weight="1"
             android:gravity="center"
-            android:text="[received]"
+            android:text="[drop]"
             android:textColor="#F2F2F2"
-            android:textSize="12sp"
+            android:textSize="11sp"
             android:textStyle="bold"/>
 
         <TextView
@@ -104,7 +104,7 @@
             android:gravity="center"
             android:text="[music]"
             android:textColor="#808086"
-            android:textSize="12sp"/>
+            android:textSize="11sp"/>
 
         <TextView
             android:id="@+id/tabPictures"
@@ -112,9 +112,19 @@
             android:layout_height="match_parent"
             android:layout_weight="1"
             android:gravity="center"
-            android:text="[pictures]"
+            android:text="[pics]"
             android:textColor="#808086"
-            android:textSize="12sp"/>
+            android:textSize="11sp"/>
+
+        <TextView
+            android:id="@+id/tabAll"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="[all]"
+            android:textColor="#808086"
+            android:textSize="11sp"/>
     </LinearLayout>
 
     <View

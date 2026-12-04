@@ -25,7 +25,7 @@ public class MainActivity extends Activity implements DropServer.OnFileReceivedL
 
     private DropServer server;
     private TextView btnServerToggle, tvServerUrl, tvEmpty, tvFooterInfo, btnRefresh;
-    private TextView tabReceived, tabMusic, tabPictures;
+    private TextView tabReceived, tabMusic, tabPictures, tabAll;
     private ListView lvFiles;
 
     private String currentTab = "received";
@@ -45,6 +45,7 @@ public class MainActivity extends Activity implements DropServer.OnFileReceivedL
         tabReceived = (TextView) findViewById(R.id.tabReceived);
         tabMusic = (TextView) findViewById(R.id.tabMusic);
         tabPictures = (TextView) findViewById(R.id.tabPictures);
+        tabAll = (TextView) findViewById(R.id.tabAll);
         lvFiles = (ListView) findViewById(R.id.lvFiles);
 
         adapter = new FileAdapter();
@@ -69,6 +70,9 @@ public class MainActivity extends Activity implements DropServer.OnFileReceivedL
         });
         tabPictures.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { selectTab("pictures"); }
+        });
+        tabAll.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { selectTab("all"); }
         });
 
         lvFiles.setOnItemClickListener(new AdapterView.OnItemClickListener() {
@@ -121,6 +125,7 @@ public class MainActivity extends Activity implements DropServer.OnFileReceivedL
         tabReceived.setTextColor("received".equals(tab) ? 0xFFF2F2F2 : 0xFF808086);
         tabMusic.setTextColor("music".equals(tab) ? 0xFFF2F2F2 : 0xFF808086);
         tabPictures.setTextColor("pictures".equals(tab) ? 0xFFF2F2F2 : 0xFF808086);
+        tabAll.setTextColor("all".equals(tab) ? 0xFFF2F2F2 : 0xFF808086);
         loadFiles();
     }
 

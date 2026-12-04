@@ -29,6 +29,8 @@ public class MainActivity extends Activity implements DropServer.OnFileReceivedL
     private ListView lvFiles;
 
     private String currentTab = "received";
+    private String browseDir = "";
+    private java.util.Stack<String> dirStack = new java.util.Stack<String>();
     private List<File> fileList = new ArrayList<File>();
     private FileAdapter adapter;
 
@@ -78,7 +80,18 @@ public class MainActivity extends Activity implements DropServer.OnFileReceivedL
         lvFiles.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             public void onItemClick(AdapterView<?> parent, View view, int pos, long id) {
                 if (pos >= 0 && pos < fileList.size()) {
-                    openFile(fileList.get(pos));
+                    File clicked = fileList.get(pos);
+                    if (clicked == null) {
+                        // ".." up entry
+                        browseDir = dirStack.isEmpty() ? "" : dirStack.pop();
+                        loadFiles();
+                    } else if (clicked.isDirectory()) {
+                        dirStack.push(browseDir);
+                        browseDir = clicked.getAbsolutePath();
+                        loadFiles();
+                    } else {
+                        openFile(clicked);
+                    }
                 }
             }
         });
@@ -122,6 +135,10 @@ public class MainActivity extends Activity implements DropServer.OnFileReceivedL
 
     private void selectTab(String tab) {
         currentTab = tab;
+        if (!"all".equals(tab)) {
+            browseDir = "";
+            dirStack.clear();
+        }
         tabReceived.setTextColor("received".equals(tab) ? 0xFFF2F2F2 : 0xFF808086);
         tabMusic.setTextColor("music".equals(tab) ? 0xFFF2F2F2 : 0xFF808086);
         tabPictures.setTextColor("pictures".equals(tab) ? 0xFFF2F2F2 : 0xFF808086);
@@ -153,7 +170,18 @@ public class MainActivity extends Activity implements DropServer.OnFileReceivedL
     }
 
     private void loadFiles() {
-        fileList = DropServer.getFilesForTab(currentTab);
+        if ("all".equals(currentTab)) {
+            List<File> items = DropServer.getDirectoryListing(browseDir);
+            fileList = new ArrayList<File>();
+            if (!browseDir.isEmpty()) {
+                fileList.add(null); // ".." up row
+            }
+            fileList.addAll(items);
+            tvFooterInfo.setText(browseDir.isEmpty() ? "storage roots (internal + SD)" : browseDir);
+        } else {
+            fileList = DropServer.getFilesForTab(currentTab);
+            tvFooterInfo.setText(fileList.size() + " files · /sdcard/DropBB");
+        }
         adapter.notifyDataSetChanged();
         if (fileList.isEmpty()) {
             tvEmpty.setVisibility(View.VISIBLE);
@@ -162,7 +190,6 @@ public class MainActivity extends Activity implements DropServer.OnFileReceivedL
             tvEmpty.setVisibility(View.GONE);
             lvFiles.setVisibility(View.VISIBLE);
         }
-        tvFooterInfo.setText(fileList.size() + " files · /sdcard/DropBB");
     }
 
     private void openFile(File f) {
@@ -208,6 +235,11 @@ public class MainActivity extends Activity implements DropServer.OnFileReceivedL
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_BACK && "all".equals(currentTab) && !browseDir.isEmpty()) {
+            browseDir = dirStack.isEmpty() ? "" : dirStack.pop();
+            loadFiles();
+            return true;
+        }
         if (keyCode == KeyEvent.KEYCODE_R) {
             refreshAll();
             return true;
@@ -236,9 +268,20 @@ public class MainActivity extends Activity implements DropServer.OnFileReceivedL
                 convertView = LayoutInflater.from(MainActivity.this).inflate(R.layout.item_file, parent, false);
             }
             File f = fileList.get(pos);
-            ((TextView) convertView.findViewById(R.id.tvFileName)).setText(f.getName());
-            ((TextView) convertView.findViewById(R.id.tvFileMeta)).setText(
-                    DropServer.formatSize(f.length()) + " · " + f.getParentFile().getName());
+            TextView tvName = (TextView) convertView.findViewById(R.id.tvFileName);
+            TextView tvMeta = (TextView) convertView.findViewById(R.id.tvFileMeta);
+            if (f == null) {
+                tvName.setText(".. [up]");
+                tvMeta.setText("parent folder");
+            } else if (f.isDirectory()) {
+                String label = ("all".equals(currentTab) && browseDir.isEmpty())
+                        ? DropServer.getStorageLabel(f) : f.getName();
+                tvName.setText("[dir] " + label);
+                tvMeta.setText("folder");
+            } else {
+                tvName.setText(f.getName());
+                tvMeta.setText(DropServer.formatSize(f.length()) + " · " + f.getParentFile().getName());
+            }
             FontHelper.apply(convertView, MainActivity.this);
             return convertView;
         }

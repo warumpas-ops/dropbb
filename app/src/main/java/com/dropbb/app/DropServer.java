@@ -166,7 +166,8 @@ public class DropServer {
                     }
                 } else if ("/api/files".equals(path)) {
                     String tab = params.containsKey("tab") ? params.get("tab") : "music";
-                    String json = listFilesJson(tab);
+                    String dir = params.get("dir");
+                    String json = listFilesJson(tab, dir);
                     sendResponse(out, "200 OK", "application/json; charset=utf-8", json.getBytes("UTF-8"));
                 } else if ("/download".equals(path)) {
                     String filePath = params.get("path");
@@ -233,18 +234,9 @@ public class DropServer {
             sendResponse(out, "400 Bad Request", "text/plain", "Missing path".getBytes("UTF-8"));
             return;
         }
-        List<File> roots = getStorageRoots();
         File f = new File(filePath);
-        String fCanon = f.getCanonicalPath();
-        boolean allowed = false;
-        for (File root : roots) {
-            if (fCanon.startsWith(root.getCanonicalPath())) {
-                allowed = true;
-                break;
-            }
-        }
-        if (!allowed || !f.exists() || !f.isFile()) {
-            sendResponse(out, "404 Not Found", "text/plain", "File not found".getBytes("UTF-8"));
+        if (!isAllowedPath(f) || !f.exists() || !f.isFile()) {
+            sendResponse(out, "404 Not Found", "text/plain", ("File not found: " + filePath).getBytes("UTF-8"));
             return;
         }
 
@@ -368,8 +360,84 @@ public class DropServer {
         return files;
     }
 
-    private String listFilesJson(String tab) {
+    public static boolean isAllowedPath(File f) {
+        try {
+            String fAbs = f.getAbsolutePath();
+            String fCanon = f.getCanonicalPath();
+            for (File root : getStorageRoots()) {
+                if (fAbs.startsWith(root.getAbsolutePath()) || fCanon.startsWith(root.getCanonicalPath())) {
+                    return true;
+                }
+            }
+        } catch (Exception ignored) {}
+        return false;
+    }
+
+    public static List<File> getDirectoryListing(String dirPath) {
+        List<File> out = new ArrayList<File>();
+        if (dirPath == null || dirPath.trim().isEmpty()) {
+            return getStorageRoots();
+        }
+        File dir = new File(dirPath);
+        if (!isAllowedPath(dir) || !dir.exists() || !dir.isDirectory()) {
+            return getStorageRoots();
+        }
+        File[] list = dir.listFiles();
+        if (list == null) return out;
+        List<File> dirs = new ArrayList<File>();
+        List<File> files = new ArrayList<File>();
+        for (File f : list) {
+            if (f.getName().startsWith(".")) continue;
+            if (f.isDirectory()) dirs.add(f);
+            else if (f.isFile()) files.add(f);
+        }
+        Comparator<File> byName = new Comparator<File>() {
+            @Override
+            public int compare(File a, File b) {
+                return a.getName().compareToIgnoreCase(b.getName());
+            }
+        };
+        java.util.Collections.sort(dirs, byName);
+        java.util.Collections.sort(files, byName);
+        out.addAll(dirs);
+        out.addAll(files);
+        return out;
+    }
+
+    public static String getStorageLabel(File f) {
+        try {
+            File ext = Environment.getExternalStorageDirectory();
+            if (ext != null && f.getCanonicalPath().equals(ext.getCanonicalPath())) {
+                return "Internal Storage";
+            }
+            for (File r : getStorageRoots()) {
+                if (f.getCanonicalPath().equals(r.getCanonicalPath())) {
+                    return "MicroSD Card (" + r.getName() + ")";
+                }
+            }
+        } catch (Exception ignored) {}
+        return f.getName();
+    }
+
+    private String listFilesJson(String tab, String dirPath) {
         JSONArray arr = new JSONArray();
+        if ("all".equals(tab)) {
+            List<File> items = getDirectoryListing(dirPath);
+            boolean atRoot = (dirPath == null || dirPath.trim().isEmpty());
+            for (File f : items) {
+                try {
+                    JSONObject o = new JSONObject();
+                    boolean isDir = f.isDirectory();
+                    o.put("name", atRoot ? getStorageLabel(f) : f.getName());
+                    o.put("path", f.getAbsolutePath());
+                    o.put("isDir", isDir);
+                    o.put("size", isDir ? "folder" : formatSize(f.length()));
+                    arr.put(o);
+                } catch (Exception ignored) {}
+            }
+            return arr.toString();
+        }
+
         List<File> files = getFilesForTab(tab);
         int max = Math.min(files.size(), 150);
         for (int i = 0; i < max; i++) {
@@ -378,6 +446,7 @@ public class DropServer {
                 JSONObject o = new JSONObject();
                 o.put("name", f.getName());
                 o.put("path", f.getAbsolutePath());
+                o.put("isDir", false);
                 o.put("size", formatSize(f.length()));
                 arr.put(o);
             } catch (Exception ignored) {}
@@ -482,8 +551,8 @@ public class DropServer {
             int eq = pair.indexOf('=');
             if (eq > 0) {
                 try {
-                    String k = URLDecoder.decode(pair.substring(0, eq), "UTF-8");
-                    String v = URLDecoder.decode(pair.substring(eq + 1), "UTF-8");
+                    String k = URLDecoder.decode(pair.substring(0, eq).replace("+", "%2B"), "UTF-8");
+                    String v = URLDecoder.decode(pair.substring(eq + 1).replace("+", "%2B"), "UTF-8");
                     map.put(k, v);
                 } catch (Exception ignored) {}
             }
@@ -529,15 +598,21 @@ public class DropServer {
                 "<div class='tabs'>" +
                 "<div class='tab active' id='t-music' onclick=\"setTab('music')\">[music]</div>" +
                 "<div class='tab' id='t-pictures' onclick=\"setTab('pictures')\">[pics]</div>" +
-                "<div class='tab' id='t-all' onclick=\"setTab('all')\">[all]</div>" +
+                "<div class='tab' id='t-all' onclick=\"setTab('all')\">[browse]</div>" +
                 "<div class='tab' id='t-received' onclick=\"setTab('received')\">[drop]</div>" +
-                "</div><div id='list'></div>" +
+                "</div><div id='pathBar' style='display:none;padding:8px 16px;background:#171719;border-bottom:1px solid #252528;font-size:11px;color:#808086;justify-content:space-between;align-items:center;'>" +
+                "<span id='curPathLabel'>/</span><span onclick='goUp()' style='color:#F2F2F2;cursor:pointer;'>[← up]</span></div><div id='list'></div>" +
                 "<script>" +
-                "var curTab='music';" +
-                "function setTab(t){curTab=t;['music','pictures','all','received'].forEach(function(x){document.getElementById('t-'+x).className='tab'+(x===t?' active':'');});loadFiles();}" +
-                "function loadFiles(){fetch('/api/files?tab='+curTab).then(function(r){return r.json();}).then(function(arr){" +
-                "var el=document.getElementById('list');if(!arr.length){el.innerHTML=\"<div class='empty'>no files here yet</div>\";return;}" +
-                "el.innerHTML=arr.map(function(f){return \"<div class='row'><div><div class='fname'>\"+esc(f.name)+\"</div><div class='fmeta'>\"+esc(f.size)+\"</div></div>\"+" +
+                "var curTab='music';var browseDir='';var dirStack=[];" +
+                "function setTab(t){curTab=t;if(t!=='all'){browseDir='';dirStack=[];}['music','pictures','all','received'].forEach(function(x){document.getElementById('t-'+x).className='tab'+(x===t?' active':'');});loadFiles();}" +
+                "function openDir(p){dirStack.push(browseDir);browseDir=p;loadFiles();}" +
+                "function goUp(){browseDir=dirStack.length?dirStack.pop():'';loadFiles();}" +
+                "function loadFiles(){var pb=document.getElementById('pathBar');if(curTab==='all'&&browseDir){pb.style.display='flex';document.getElementById('curPathLabel').textContent=browseDir;}else{pb.style.display='none';}" +
+                "var url='/api/files?tab='+curTab+(curTab==='all'&&browseDir?'&dir='+encodeURIComponent(browseDir):'');" +
+                "fetch(url).then(function(r){return r.json();}).then(function(arr){" +
+                "var el=document.getElementById('list');if(!arr.length){el.innerHTML=\"<div class='empty'>no files here</div>\";return;}" +
+                "el.innerHTML=arr.map(function(f){if(f.isDir){return \"<div class='row' style='cursor:pointer;' onclick='openDir(\"+JSON.stringify(f.path)+\")'><div><div class='fname'>[dir] \"+esc(f.name)+\"</div><div class='fmeta'>\"+esc(f.size)+\"</div></div><span class='getbtn'>[open]</span></div>\";}" +
+                "return \"<div class='row'><div><div class='fname'>\"+esc(f.name)+\"</div><div class='fmeta'>\"+esc(f.size)+\"</div></div>\"+" +
                 "\"<a class='getbtn' href='/download?path=\"+encodeURIComponent(f.path)+\"'>[get]</a></div>\";}).join('');});}" +
                 "function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}" +
                 "function uploadFiles(files){if(!files||!files.length)return;var wrap=document.getElementById('progWrap'),bar=document.getElementById('progBar'),msg=document.getElementById('statusMsg');wrap.style.display='block';" +
